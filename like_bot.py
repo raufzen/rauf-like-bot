@@ -130,6 +130,16 @@ def btn(text, data):
     return {"text": text, "callback_data": data}
 
 
+LINE = "━━━━━━━━━━━━━━━"
+REGION_FLAGS = {"IND": "🇮🇳", "PK": "🇵🇰", "BD": "🇧🇩", "ME": "🌍", "ID": "🇮🇩",
+                "TH": "🇹🇭", "VN": "🇻🇳", "SG": "🇸🇬", "US": "🇺🇸", "GB": "🇬🇧"}
+
+
+def brand():
+    return ("🔥 <b>RAUFZEN LIKE BOT</b> 🔥\n"
+            "<i>Free Fire profile likes · powered by RaufZen</i>")
+
+
 # ------------------------------------------------------------------ telegram
 class TG:
     def __init__(self, token):
@@ -152,6 +162,9 @@ class TG:
                     data = await r.json(content_type=None)
                 if data.get("ok"):
                     return data.get("result")
+                desc = str(data.get("description") or "").lower()
+                if data.get("error_code") == 400 and "not modified" in desc:
+                    return {"not_modified": True}
                 if data.get("error_code") == 429:
                     await asyncio.sleep(int((data.get("parameters") or {}).get("retry_after", 2)))
                     continue
@@ -248,9 +261,9 @@ def rl_check(chat):
 # ------------------------------------------------------------------ helpers
 def main_menu():
     return kb([
-        [btn("❤️  LIKE PROFILE", "m:like")],
-        [btn("👥  ACCOUNTS", "m:acc"), btn("📊  STATUS", "m:status")],
-        [btn("💳  CREDITS", "m:credits"), btn("❓  HELP", "m:help")],
+        [btn("❤️ LIKE PROFILE", "m:like")],
+        [btn("👥 ACCOUNTS", "m:acc"), btn("📊 STATUS", "m:status")],
+        [btn("💳 CREDITS", "m:credits"), btn("❓ HELP", "m:help")],
     ])
 
 
@@ -259,23 +272,24 @@ def region_kb():
     labels = []
     for r in REGIONS:
         ok = ENGINE.public.level_ok(r)
-        label = r
+        label = REGION_FLAGS.get(r, "") + " " + r
         if ok is True and ENGINE.public.alive(r):
-            label = r + " ✅"
+            label += " ✅"
         elif ok is False:
-            label = r + " ⚠️"
+            label += " ⚠️"
         labels.append(label)
     for i in range(0, len(labels), 2):
         rows.append([btn(labels[i], "reg:" + REGIONS[i]),
                      btn(labels[i + 1], "reg:" + REGIONS[i + 1])])
+    rows.append([btn("⬅️ Menu", "m:menu")])
     return kb(rows)
 
 
 def count_kb():
     return kb([
-        [btn("50", "cnt:50"), btn("100", "cnt:100")],
-        [btn("150", "cnt:150"), btn("200", "cnt:200")],
-        [btn("✍️ Custom", "cnt:custom")],
+        [btn("25", "cnt:25"), btn("50", "cnt:50")],
+        [btn("100", "cnt:100"), btn("150", "cnt:150")],
+        [btn("200", "cnt:200"), btn("✍️ Custom", "cnt:custom")],
         [btn("⬅️ Back", "m:like")],
     ])
 
@@ -286,16 +300,20 @@ async def start_like_flow(chat, uid=None):
                        "region": CFG.get("default_region", "IND")}
         await TG_BOT.send(
             chat,
-            "🎯 Target UID: <code>%s</code>\n\n🌍 <b>Region choose karein</b>"
+            "🎯 UID: <code>%s</code>\n"
+            "━━━━━━━━━━━━━━━\n"
+            "🌍 <b>Server region choose karein</b>\n"
+            "<i>✅ = senders ready · ⚠️ = level-8+ account chahiye</i>"
             % esc(uid), region_kb())
         return
     STATE[chat] = {"step": "uid"}
     await TG_BOT.send(
         chat,
-        "❤️ <b>LIKE PROFILE</b>\n\n"
+        "❤️ <b>LIKE PROFILE</b>\n"
+        "━━━━━━━━━━━━━━━\n"
         "👤 Jis player ko like chahiye uska <b>Free Fire UID</b> bhejein.\n"
-        "(sirf numbers, e.g. <code>8558363454</code>)\n\n"
-        "<i>Max 200 likes / din</i>",
+        "<i>sirf numbers · e.g.</i> <code>8558363454</code>\n\n"
+        "🎯 Max <b>200</b> likes / din",
         kb([[btn("⬅️ Menu", "m:menu")]]))
 
 
@@ -303,7 +321,9 @@ async def ask_region(chat):
     st = STATE.get(chat, {})
     await TG_BOT.send(
         chat,
-        "🎯 UID: <code>%s</code>\n\n🌍 <b>Server region choose karein</b>"
+        "🎯 UID: <code>%s</code>\n"
+        "━━━━━━━━━━━━━━━\n"
+        "🌍 <b>Server region choose karein</b>"
         % esc(st.get("uid")), region_kb())
 
 
@@ -321,15 +341,15 @@ async def ask_count(chat):
     cred = len(ENGINE.public.cred_accounts(region, used))
     await TG_BOT.send(
         chat,
-        "🎯 UID: <code>%s</code>\n🌍 Region: <b>%s</b>\n"
-        "🧠 Saved accounts: <b>%d</b>\n"
-        "🌐 Public level-8+ tokens: <b>%d</b>\n"
-        "🔑 Public level-8+ accounts: <b>%d</b>\n"
+        "🎯 UID: <code>%s</code>\n"
+        "🌍 Region: <b>%s %s</b>\n"
         "━━━━━━━━━━━━━━━\n"
+        "🧠 Saved: <b>%d</b> · 🌐 Tokens: <b>%d</b> · 🔑 Creds: <b>%d</b>\n"
         "%s\n"
         "━━━━━━━━━━━━━━━\n"
         "❤️ <b>Kitne likes?</b> (max %d)"
-        % (esc(target), esc(region), avail, pub, cred,
+        % (esc(target), REGION_FLAGS.get(region, ""), esc(region),
+           avail, pub, cred,
            quota_line(chat), int(CFG.get("max_likes", 200))),
         count_kb())
 
@@ -352,17 +372,16 @@ def confirm_text(st, chat=0):
         "❤️ <b>LIKE CONFIRM</b>\n"
         "━━━━━━━━━━━━━━━\n"
         "🎯 UID: <code>%s</code>\n"
-        "🌍 Region: <b>%s</b> (%s)\n"
+        "🌍 Region: <b>%s %s</b>\n"
         "❤️ Likes: <b>%d</b>%s\n"
-        "🧠 Saved accounts: <b>%d</b>\n"
-        "🌐 Public level-8+ tokens: <b>%d</b>\n"
-        "🔑 Public level-8+ accounts: <b>%d</b>\n"
+        "━━━━━━━━━━━━━━━\n"
+        "🧠 Saved: <b>%d</b> · 🌐 Tokens: <b>%d</b> · 🔑 Creds: <b>%d</b>\n"
         "🔝 Level 8+ saved: <b>%d</b>\n"
         "━━━━━━━━━━━━━━━\n"
         "%s\n"
         "━━━━━━━━━━━━━━━\n"
         "%s"
-        % (esc(target), esc(region), esc(REGION_NAMES.get(region, region)),
+        % (esc(target), REGION_FLAGS.get(region, ""), esc(REGION_NAMES.get(region, region)),
            eff,
            (" <i>(quota: %d)</i>" % eff) if eff < count else "",
            avail, pub, cred, high, quota_line(chat),
@@ -375,7 +394,10 @@ def confirm_text(st, chat=0):
 
 # ------------------------------------------------------------------ job runner
 async def status_edit(chat, msg_id, text, markup=None):
-    await TG_BOT.edit(chat, msg_id, text, markup)
+    r = await TG_BOT.edit(chat, msg_id, text, markup)
+    if r is None and msg_id:
+        # message too old / not editable -> send a fresh one
+        await TG_BOT.send(chat, text, markup)
 
 
 async def run_like_job(job):
@@ -957,20 +979,19 @@ async def handle_message(msg):
     if cmd == "/start":
         await TG_BOT.send(
             chat,
-            "🤖 <b>RAUFZEN LIKE BOT</b>\n"
-            "Free Fire profile likes · max <b>200</b> / din\n"
+            brand() + "\n"
             "━━━━━━━━━━━━━━━\n"
-            "👤 UID dein, likes choose karein — baqi bot khud karega.\n"
-            "🧠 Level-8+ sender pool auto manage hota hai.\n"
+            "🎯 <b>UID dein</b> → likes choose karein → baqi bot karega\n"
+            "🧠 Level-8+ sender pool auto manage hota hai\n"
             "━━━━━━━━━━━━━━━\n"
-            "🎁 <b>Free: 10 likes / din</b> har user ke liye\n"
+            "🎁 <b>Free: 10 likes / din</b>\n"
             "💳 Uske baad: <b>1 like = 1 credit</b>\n"
-            "🛒 Credits buy: <b>@Rauf02</b> (t.me/Rauf02)\n"
-            "🌍 <b>BD</b> — pool ready · 🇮🇳 <b>IND</b> — account chahiye\n"
-            "⚠️ <b>FF rule:</b> sender ka level <b>8+</b> (21+ safest). "
-            "Level 2 accounts ke likes FF count nahi karta.\n"
+            "🛒 Credits buy: <b>@Rauf02</b> · t.me/Rauf02\n"
             "━━━━━━━━━━━━━━━\n"
-            "👑 CREATE BY RAUFZEN · t.me/buildwithrauf",
+            "🌍 <b>IND · BD · PK · ME · ID · TH · VN · SG · US · GB</b>\n"
+            "⚠️ <i>FF sirf level-8+ senders ki likes count karta hai.</i>\n"
+            "━━━━━━━━━━━━━━━\n"
+            "👑 <b>CREATE BY RAUFZEN</b> · t.me/buildwithrauf",
             main_menu())
         return
 
@@ -1119,15 +1140,38 @@ async def handle_callback(cb):
         if notice:
             await TG_BOT.send(chat, notice)
         return
+    print("[CB] %s %s" % (chat, data), flush=True)
+    try:
+        await _handle_cb(chat, msg_id, data)
+    except Exception as e:
+        print("[CB-ERR] %s %s: %r" % (chat, data, e), flush=True)
+        STATE.pop(chat, None)
+        await TG_BOT.send(
+            chat,
+            "⚠️ <b>Kuch masla hua</b> — purana button tha shayad.\n"
+            "Dobara /start dabayein aur naye buttons use karein.",
+            main_menu())
+
+
+async def _handle_cb(chat, msg_id, data):
     st = STATE.get(chat, {})
 
     if data == "m:menu":
         STATE.pop(chat, None)
-        await status_edit(chat, msg_id, "🤖 <b>MAIN MENU</b>\nKya karna hai?", main_menu())
+        await status_edit(
+            chat, msg_id,
+            brand() + "\n"
+            "━━━━━━━━━━━━━━━\n"
+            "🏠 <b>MAIN MENU</b> — kya karna hai? 👇",
+            main_menu())
         return
 
     if data == "m:like":
-        await status_edit(chat, msg_id, "❤️ <b>LIKE PROFILE</b>\n\n👤 Player UID bhejein (sirf numbers):")
+        await status_edit(
+            chat, msg_id,
+            "❤️ <b>LIKE PROFILE</b>\n"
+            "━━━━━━━━━━━━━━━\n"
+            "👤 Player UID bhejein <i>(sirf numbers)</i>:")
         STATE[chat] = {"step": "uid"}
         return
 
@@ -1151,6 +1195,11 @@ async def handle_callback(cb):
         region = data.split(":", 1)[1]
         if region not in REGIONS:
             return
+        if not st.get("uid"):
+            await TG_BOT.send(
+                chat, "❌ Ye purana button hai. Pehle <b>/like</b> se UID dein.",
+                kb([[btn("❤️ New Like", "m:like")]]))
+            return
         st.update(step="count", region=region)
         STATE[chat] = st
         await status_edit(chat, msg_id, "🎯 UID: <code>%s</code>\n🌍 %s selected."
@@ -1160,6 +1209,11 @@ async def handle_callback(cb):
 
     if data.startswith("cnt:"):
         val = data.split(":", 1)[1]
+        if not st.get("uid") or not st.get("region"):
+            await TG_BOT.send(
+                chat, "❌ Ye purana button hai. Pehle <b>/like</b> se shuru karein.",
+                kb([[btn("❤️ New Like", "m:like")]]))
+            return
         if val == "custom":
             st["step"] = "count_custom"
             STATE[chat] = st
@@ -1177,8 +1231,12 @@ async def handle_callback(cb):
         return
 
     if data == "go":
-        if st.get("step") != "confirm":
-            await TG_BOT.send(chat, "❌ Pehle /like se UID, region aur count choose karein.")
+        if st.get("step") != "confirm" or not st.get("uid") \
+                or not st.get("region") or not st.get("count"):
+            STATE.pop(chat, None)
+            await TG_BOT.send(
+                chat, "❌ Session purana ho gaya. Dobara <b>/like</b> se shuru karein.",
+                kb([[btn("❤️ New Like", "m:like")]]))
             return
         req = int(st["count"])
         allowed = CRED.allowed(chat)
