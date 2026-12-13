@@ -1,0 +1,33 @@
+name: keepalive
+
+# Render free web services 15 min inactivity ke baad sleep ho jate hain.
+# Ye workflow har 10 min me /health ping karta hai taake bot jagta rahe.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping bot
+        env:
+          BOT_URL: ${{ vars.BOT_URL }}
+        run: |
+          if [ -z "$BOT_URL" ]; then
+            echo "BOT_URL repo variable set nahi hai — skip."
+            exit 0
+          fi
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$BOT_URL/health" || true)
+            echo "attempt $i -> $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 20
+          done
+          echo "Bot abhi bhi so raha hai (Render cold start ho sakta hai)."

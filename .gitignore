@@ -1,0 +1,14 @@
+config.json
+accounts.json
+like_accounts.json
+usage.json
+__pycache__/
+*.pyc
+*.log
+
+public_tokens.json
+public_creds.json
+like_bot.log
+like_bot.pid
+credits.json
+devices.json

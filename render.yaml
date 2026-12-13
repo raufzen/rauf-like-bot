@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: raufzen-like-bot
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: TG_BOT_TOKEN
+        sync: false          # yahan Render dashboard me bot token daalein
+      - key: ADMIN_IDS
+        value: "8964474291"
+      - key: DEFAULT_REGION
+        value: "BD"
+      - key: FREE_DAILY
+        value: "10"
+      - key: MAX_LIKES
+        value: "200"
+      - key: CONCURRENCY
+        value: "6"
+      - key: ADMIN_CONTACT
+        value: "@Rauf02"
+      - key: ADMIN_LINK
+        value: "https://t.me/Rauf02"
+      - key: LIKE_API_ENABLED
+        value: "0"           # Render par local LIKE API nahi chalegi

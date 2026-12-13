@@ -1,0 +1,20 @@
+{
+  "token": "",
+  "admin_ids": [8964474291],
+  "default_region": "BD",
+  "max_likes": 200,
+  "free_daily": 10,
+  "credit_rates": [[100, 40], [500, 180], [1000, 320]],
+  "admin_contact": "@Rauf02",
+  "admin_link": "https://t.me/Rauf02",
+  "concurrency": 6,
+  "gen_workers": 3,
+  "like_api": {
+    "enabled": false,
+    "url": "http://127.0.0.1:5069",
+    "key": "RAUFZEN",
+    "regions": ["BD"],
+    "timeout": 180,
+    "min_count": 50
+  }
+}

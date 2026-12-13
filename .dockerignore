@@ -1,0 +1,15 @@
+# Secret / runtime files (never bake into the image or repo)
+config.json
+accounts.json
+like_accounts.json
+usage.json
+public_tokens.json
+public_creds.json
+credits.json
+devices.json
+*.log
+*.pid
+__pycache__/
+*.pyc
+.git/
+.venv/
