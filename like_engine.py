@@ -243,6 +243,7 @@ class LikePool:
         self.accounts = []
         self.usage = {}
         self._load()
+        self.seed_env()
 
     def _load(self):
         try:
@@ -283,6 +284,31 @@ class LikePool:
     def save_accounts(self):
         with self.lock:
             _atomic_json(self.accounts_path, self.accounts)
+
+    def seed_env(self):
+        """Add accounts from the SEED_ACCOUNTS env var (PaaS / Docker).
+
+        Value: JSON list like
+          [{"uid": "...", "password": "...", "region": "IND", "level": 18}]
+        Kept in the host's env (not in the repo) so it survives redeploys.
+        """
+        raw = (os.environ.get("SEED_ACCOUNTS") or "").strip()
+        if not raw:
+            return
+        try:
+            rows = json.loads(raw)
+        except Exception:
+            print("   Seed accounts: invalid SEED_ACCOUNTS json", flush=True)
+            return
+        if isinstance(rows, dict):
+            rows = rows.get("accounts") or []
+        n = 0
+        for r in rows or []:
+            if isinstance(r, dict) and r.get("uid") and r.get("password"):
+                if self.add(r):
+                    n += 1
+        if n:
+            print("   Seed accounts: %d added from env" % n, flush=True)
 
     def save_usage(self):
         with self.lock:
