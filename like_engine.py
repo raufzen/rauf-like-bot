@@ -487,12 +487,16 @@ async def fetch_profile(session, account, target, region, pool):
 
 
 class LikeEngine:
-    def __init__(self, base_dir, concurrency=6, gen_workers=3, like_api=None):
+    def __init__(self, base_dir, concurrency=6, gen_workers=3, like_api=None,
+                 min_sender_level=8):
         self.pool = LikePool(base_dir)
         self.public = PublicPool(base_dir)
         self.concurrency = max(1, int(concurrency))
         self.gen_workers = max(1, int(gen_workers))
         self.like_api = like_api or {}
+        # saved accounts below this level are not used for likes (FF doesn't
+        # count their likes). 0 = no filter.
+        self.min_sender_level = max(0, int(min_sender_level))
 
     def _api_enabled(self, region):
         cfg = self.like_api or {}
@@ -583,6 +587,10 @@ class LikeEngine:
 
         # 1) accounts saved by us (real, can re-login)
         avail = self.pool.senders(region, target)
+        if self.min_sender_level:
+            avail = [a for a in avail
+                     if not int(a.get("level") or 0)
+                     or int(a.get("level") or 0) >= self.min_sender_level]
         # 2) public level-8+ token pool (free, expires fast)
         try:
             await self.public.ensure(region)

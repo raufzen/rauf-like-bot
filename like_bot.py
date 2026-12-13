@@ -198,7 +198,8 @@ class TG:
 CFG = load_cfg()
 ENGINE = LikeEngine(BASE, concurrency=CFG.get("concurrency", 6),
                     gen_workers=CFG.get("gen_workers", 3),
-                    like_api=CFG.get("like_api"))
+                    like_api=CFG.get("like_api"),
+                    min_sender_level=_env_int("MIN_SENDER_LEVEL", 8))
 CRED = Credits(BASE, free_daily=CFG.get("free_daily", 10),
                admin_ids=CFG.get("admin_ids"))
 TG_BOT = None
