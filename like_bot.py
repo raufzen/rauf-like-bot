@@ -192,6 +192,58 @@ RUNNING = {"active": False, "cancel": False, "chat": None,
            "kind": None, "target": None, "region": None,
            "count": 0, "started": 0}
 
+# ------------------------------------------------------------ anti-spam / rate limit
+# Har user: RL_MAX messages per RL_WINDOW seconds. Limit cross -> warning,
+# bar-bar cross -> RL_MUTE seconds ka temporary block. Admin exempt.
+RL_MAX = max(3, _env_int("RATE_LIMIT", 8))
+RL_WINDOW = 10.0
+RL_WARN_COOLDOWN = 45.0
+RL_MUTE = 60.0
+RL_MUTE_STRIKES = 3
+RL = {}             # chat_id -> {"hits": [...], "warn_at": float,
+                    #              "mute_until": float, "strikes": int}
+
+
+def rl_check(chat):
+    """Rate limit ek chat ke liye. Returns (allowed, notice_or_None)."""
+    if CRED.is_admin(chat):
+        return True, None
+    now = time.time()
+    r = RL.get(chat)
+    if r is None:
+        r = {"hits": [], "warn_at": 0.0, "mute_until": 0.0, "strikes": 0}
+        RL[chat] = r
+    if r["mute_until"] > now:
+        return False, None
+    if r["mute_until"]:
+        r["mute_until"] = 0.0
+        r["hits"] = []
+        r["strikes"] = 0
+    r["hits"] = [t for t in r["hits"] if now - t < RL_WINDOW]
+    r["hits"].append(now)
+    if len(r["hits"]) <= RL_MAX:
+        return True, None
+    r["strikes"] += 1
+    if r["strikes"] >= RL_MUTE_STRIKES:
+        r["mute_until"] = now + RL_MUTE
+        r["hits"] = []
+        r["strikes"] = 0
+        print("[RATE] %s muted %ds" % (chat, int(RL_MUTE)), flush=True)
+        return False, ("🚫 <b>Temporary block — %d second</b>\n"
+                       "Aap bar-bar messages bhej rahe hain. "
+                       "%d sec baad phir try karein."
+                       % (int(RL_MUTE), int(RL_MUTE)))
+    if now - r["warn_at"] >= RL_WARN_COOLDOWN:
+        r["warn_at"] = now
+        print("[RATE] %s warned (strike %d)" % (chat, r["strikes"]),
+              flush=True)
+        return False, ("⚠️ <b>Ziyada messages!</b>\n"
+                       "Aap bahut tez bhej rahe hain. "
+                       "%d sec me max <b>%d</b> messages allowed hain — "
+                       "thora sabr karein. 😌"
+                       % (int(RL_WINDOW), RL_MAX))
+    return False, None
+
 
 # ------------------------------------------------------------------ helpers
 def main_menu():
@@ -855,6 +907,7 @@ async def show_help(chat):
         "🛒 <b>/buy</b> — credits kharidne ka tareeqa\n"
         "👑 <b>/credit CHAT_ID AMOUNT</b> — credits add (admin)\n"
         "🧬 <b>/gen 50</b> — accounts pre-generate (admin)\n"
+        "🚦 Spam protection: 8 msg / 10 sec (warn → 60s block)\n"
         "━━━━━━━━━━━━━━━\n"
         "📌 <b>Kaise kaam karta hai:</b>\n"
         "1. UID + region + likes (max 200) dein\n"
@@ -872,6 +925,11 @@ async def show_help(chat):
 
 async def handle_message(msg):
     chat = msg["chat"]["id"]
+    ok, notice = rl_check(chat)
+    if not ok:
+        if notice:
+            await TG_BOT.send(chat, notice)
+        return
     who = (msg.get("from") or {})
     print("[CHAT] %s @%s %s" % (chat, who.get("username") or "",
                                (who.get("first_name") or "")), flush=True)
@@ -1045,6 +1103,11 @@ async def handle_callback(cb):
     msg_id = cb["message"]["message_id"]
     data = cb.get("data") or ""
     await TG_BOT.answer_cb(cb["id"])
+    ok, notice = rl_check(chat)
+    if not ok:
+        if notice:
+            await TG_BOT.send(chat, notice)
+        return
     st = STATE.get(chat, {})
 
     if data == "m:menu":
