@@ -436,24 +436,35 @@ async def run_like_job(job):
         RUNNING.update(active=False, chat=None, kind=None)
 
     if res.get("ok"):
-        # charge only what was really delivered (free quota first, then credits)
-        delivered = min(int(res.get("api_given") or 0) + int(res.get("sent") or 0),
-                        int(res.get("requested") or count))
+        # charge only what Garena really counted (profile before -> after).
+        # Some likes are accepted by the API but FF ignores them (low level /
+        # duplicate) — user should not pay for those.
+        sent_total = int(res.get("api_given") or 0) + int(res.get("sent") or 0)
+        delivered = min(sent_total, int(res.get("requested") or count))
+        before = res.get("before_likes")
+        after = res.get("after_likes")
+        verified = None
+        if isinstance(before, int) and isinstance(after, int):
+            verified = max(0, after - before)
+            delivered = min(verified, int(res.get("requested") or count))
         free_used = cred_used = 0
         if delivered and not CRED.is_admin(chat):
             free_used, cred_used = CRED.charge(chat, delivered)
         charge_line = ""
         if delivered:
-            charge_line = "💳 Charge: <b>%d</b> likes" % delivered
-            if not CRED.is_admin(chat):
+            if CRED.is_admin(chat):
+                charge_line = "👑 Admin — charge nahi laga"
+            else:
+                charge_line = "💳 Charge: <b>%d</b> likes" % delivered
                 charge_line += ("\n🎁 Free used: <b>%d</b> · 💳 Credits: <b>%d</b>"
                                 "\n💳 Balance: <b>%d</b>"
                                 "\n🎁 Free left: <b>%d/%d</b>"
                                 % (free_used, cred_used, CRED.balance(chat),
                                    CRED.free_left(chat),
                                    int(CFG.get("free_daily", 10))))
-        before = res.get("before_likes")
-        after = res.get("after_likes")
+        if verified is not None and sent_total > verified:
+            charge_line += ("\nℹ️ <b>%d</b> likes FF ne count nahi kiye — "
+                            "unka charge nahi laga." % (sent_total - verified))
         gain = ""
         if isinstance(before, int) and isinstance(after, int):
             gain = "\n📈 Profile likes: <b>%d</b> → <b>%d</b> (+%d)" % (
