@@ -19,6 +19,9 @@ pool dobara use hota hai.
 > **Auto-leveling note:** fake match client level 2 → 8 nahi kar sakta (128+ match
 > joins ke baad bhi exp 48). Garena EXP sirf real match end par deta hai.
 
+> 🚀 **Free server deploy (Render):** dekhein [`DEPLOY.md`](DEPLOY.md) —
+> Dockerfile + `render.yaml` + health endpoint + keepalive workflow ready hain.
+
 ---
 
 ## Features
