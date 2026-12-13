@@ -476,14 +476,23 @@ class LikeEngine:
         return (not regions) or (str(region).upper() in regions)
 
     async def _probe_public_level(self, region):
-        """Sample a few public tokens; True if any is level 8+."""
-        toks = self.public.alive(region)[:4]
-        known = []
-        try:
-            async with aiohttp.ClientSession(
-                    connector=aiohttp.TCPConnector(ssl=False),
-                    timeout=aiohttp.ClientTimeout(total=60)) as s:
-                for t in toks:
+        """Fetch sender levels (spread sample) and store them on the tokens.
+
+        Level 8+ likes are the only ones FF counts, so known low-level tokens
+        are dropped from the usable list. Returns True if any is level 8+.
+        """
+        alive = self.public.alive(region)
+        if not alive:
+            return None
+        toks = alive[:60]
+        sem = asyncio.Semaphore(8)
+
+        async with aiohttp.ClientSession(
+                connector=aiohttp.TCPConnector(ssl=False),
+                timeout=aiohttp.ClientTimeout(total=45)) as s:
+
+            async def probe(t):
+                async with sem:
                     try:
                         async with s.post(
                                 str(t["server_url"]).rstrip("/") + "/GetPlayerPersonalShow",
@@ -493,11 +502,16 @@ class LikeEngine:
                             if r.status == 200:
                                 lv = parse_profile(await r.read()).get("level")
                                 if lv is not None:
-                                    known.append(int(lv))
+                                    t["level"] = int(lv)
                     except Exception:
                         pass
+
+            await asyncio.gather(*[probe(t) for t in toks])
+        try:
+            self.public.save()
         except Exception:
             pass
+        known = [int(t.get("level") or 0) for t in alive if t.get("level")]
         if not known:
             return None
         return max(known) >= 8
@@ -554,7 +568,7 @@ class LikeEngine:
         except Exception:
             pass
         # verify the public feed actually has level 8+ senders once per refresh
-        if self.public.alive(region) and self.public.level_ok(region) is None:
+        if self.public.alive(region) and self.public.level_stale(region):
             ok = await self._probe_public_level(region)
             if ok is not None:
                 self.public.set_level_ok(region, ok)

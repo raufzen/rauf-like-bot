@@ -30,6 +30,16 @@ FEEDS = {
     "NA": _FEED_BASE + "token_na.json",
 }
 
+# Extra token feeds per region - all merged together on refresh. The main IND
+# feed only carries level-2 guest tokens (FF doesn't count their likes), this
+# one has level 8+ IND senders.
+EXTRA_FEEDS = {
+    "IND": [
+        "https://raw.githubusercontent.com/sunilkumarshakya26/"
+        "FF-LIKES-TOOL/main/token_ind.json",
+    ],
+}
+
 # client BP host per region (from the live login response)
 SERVERS = {
     "IND": "https://clientbp.freefireind.in",
@@ -97,24 +107,34 @@ class PublicPool:
     # -------------------------------------------------------------- refresh
     async def refresh(self, region, force=False):
         region = str(region).upper()
-        url = FEEDS.get(region)
-        if not url:
+        urls = [u for u in ([FEEDS.get(region)] + EXTRA_FEEDS.get(region, []))
+                if u]
+        if not urls:
             return 0
         cur = self.data.get(region) or {}
         if (not force) and time.time() - float(cur.get("fetched") or 0) < REFRESH_SECS:
             return len(self.alive(region))
-        try:
-            timeout = aiohttp.ClientTimeout(total=45)
-            async with aiohttp.ClientSession(timeout=timeout) as s:
-                async with s.get(url) as r:
-                    raw = await r.text()
-            rows = json.loads(raw)
-        except Exception:
+        rows = []
+        got_any = False
+        timeout = aiohttp.ClientTimeout(total=45)
+        async with aiohttp.ClientSession(timeout=timeout) as s:
+            for url in urls:
+                try:
+                    async with s.get(url) as r:
+                        raw = await r.text()
+                    part = json.loads(raw)
+                    got_any = True
+                except Exception:
+                    continue
+                if isinstance(part, dict):
+                    part = part.get("tokens") or part.get("accounts") or []
+                if isinstance(part, list):
+                    rows.extend(part)
+        if not got_any:
             return len(self.alive(region))
-        if isinstance(rows, dict):
-            rows = rows.get("tokens") or rows.get("accounts") or []
         now = time.time()
         tokens = []
+        seen = set()
         for row in rows or []:
             if not isinstance(row, dict):
                 continue
@@ -126,8 +146,9 @@ class PublicPool:
             if exp <= now:
                 continue
             aid = str(info.get("account_id") or "")
-            if not aid:
+            if not aid or aid in seen:
                 continue
+            seen.add(aid)
             tokens.append({
                 "public": True,
                 "uid": "p:" + aid,
@@ -140,9 +161,9 @@ class PublicPool:
                 "token_time": now,
                 "dead": False,
             })
-        # keep old dead flags for tokens that are still present
         with self.lock:
-            self.data[region] = {"fetched": now, "tokens": tokens}
+            self.data[region] = {"fetched": now, "tokens": tokens,
+                                 "level_ok": cur.get("level_ok")}
             self._save()
         return len(tokens)
 
@@ -224,10 +245,16 @@ class PublicPool:
         return [t for t in self.alive(region) if str(t.get("uid")) not in used]
 
     def usable(self, region, used):
-        """Available tokens, but none if the feed proved to be low level."""
+        """Available tokens; known low-level senders are dropped."""
         if self.level_ok(region) is False:
             return []
-        return self.available(region, used)
+        out = []
+        for t in self.available(region, used):
+            lv = int(t.get("level") or 0)
+            if lv and lv < 8:
+                continue
+            out.append(t)
+        return out
 
     def mark_dead(self, account):
         aid = str(account.get("account_id") or "")
@@ -240,6 +267,10 @@ class PublicPool:
 
     def level_ok(self, region):
         return (self.data.get(str(region).upper()) or {}).get("level_ok")
+
+    def level_stale(self, region):
+        d = self.data.get(str(region).upper()) or {}
+        return time.time() - float(d.get("level_checked") or 0) > REFRESH_SECS
 
     def set_level_ok(self, region, ok):
         region = str(region).upper()
