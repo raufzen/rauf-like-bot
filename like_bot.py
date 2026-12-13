@@ -16,7 +16,7 @@ import time
 
 import aiohttp
 
-from like_engine import LikeEngine, fetch_profile
+from like_engine import LikeEngine, fetch_profile, login_existing
 from credits import Credits
 
 CODE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -165,6 +165,9 @@ class TG:
                 desc = str(data.get("description") or "").lower()
                 if data.get("error_code") == 400 and "not modified" in desc:
                     return {"not_modified": True}
+                print("[TG-ERR] %s %s %s" % (
+                    method, data.get("error_code"),
+                    str(data.get("description") or "")[:160]), flush=True)
                 if data.get("error_code") == 429:
                     await asyncio.sleep(int((data.get("parameters") or {}).get("retry_after", 2)))
                     continue
@@ -940,6 +943,7 @@ async def show_help(chat):
         "🛒 <b>/buy</b> — credits kharidne ka tareeqa\n"
         "👑 <b>/credit CHAT_ID AMOUNT</b> — credits add (admin)\n"
         "🧬 <b>/gen 50</b> — accounts pre-generate (admin)\n"
+        "🔄 <b>/refresh</b> — JWT tokens refresh (admin)\n"
         "🚦 Spam protection: 8 msg / 10 sec (warn → 60s block)\n"
         "━━━━━━━━━━━━━━━\n"
         "📌 <b>Kaise kaam karta hai:</b>\n"
@@ -1029,6 +1033,61 @@ async def handle_message(msg):
             await TG_BOT.send(chat, "🛑 Cancel request bhej di. Current likes finish hone ke baad rukega.")
         else:
             await TG_BOT.send(chat, "✅ Koi job nahi chal rahi.")
+        return
+
+    if cmd == "/refresh":
+        admins = CFG.get("admin_ids") or []
+        if admins and chat not in admins:
+            await TG_BOT.send(chat, "🔒 Sirf admin /refresh use kar sakta hai.")
+            return
+        accs = [a for a in ENGINE.pool.live_accounts()][:30]
+        if not accs:
+            await TG_BOT.send(chat, "ℹ️ Koi saved account nahi hai refresh ke liye.")
+            return
+        note = await TG_BOT.send(
+            chat, "🔄 <b>JWT REFRESH</b>\n%d accounts ke naye token le raha hoon..."
+            % len(accs))
+        loop = asyncio.get_running_loop()
+        ok = fail = 0
+        for a in accs:
+            rec = await loop.run_in_executor(
+                None, login_existing, str(a["uid"]),
+                a.get("password"), a.get("region") or "IND")
+            if rec and rec.get("jwt_token"):
+                a.update(rec)
+                a["fails"] = 0
+                ok += 1
+            else:
+                fail += 1
+                a["fails"] = int(a.get("fails") or 0) + 1
+                if a["fails"] >= 3:
+                    a["dead"] = True
+        ENGINE.pool.save_accounts()
+        # public cred accounts: next use par khud naya token le lega
+        cleared = 0
+        for d in (ENGINE.public.creds or {}).values():
+            for c in d.get("accounts") or []:
+                if c.get("jwt_token"):
+                    c["jwt_token"] = ""
+                    c["server_url"] = ""
+                    c["token_time"] = 0
+                    cleared += 1
+        try:
+            ENGINE.public.save()
+        except Exception:
+            pass
+        text = ("✅ <b>REFRESH DONE</b>\n"
+                "━━━━━━━━━━━━━━━\n"
+                "🔁 Refreshed: <b>%d</b>\n"
+                "⚠️ Failed: <b>%d</b>\n"
+                "🔑 Cred tokens reset: <b>%d</b>\n"
+                "<i>Fail wale accounts agli baar dobara try honge.</i>"
+                % (ok, fail, cleared))
+        mid = (note or {}).get("message_id")
+        if mid:
+            await status_edit(chat, mid, text, main_menu())
+        else:
+            await TG_BOT.send(chat, text, main_menu())
         return
 
     if cmd == "/gen":
@@ -1134,7 +1193,16 @@ async def handle_callback(cb):
     chat = cb["message"]["chat"]["id"]
     msg_id = cb["message"]["message_id"]
     data = cb.get("data") or ""
-    await TG_BOT.answer_cb(cb["id"])
+    # toast = turant feedback ki button dab gaya
+    toast = {"m:menu": "🏠 Menu", "m:like": "❤️ Like profile",
+             "m:acc": "👥 Accounts", "m:status": "📊 Status",
+             "m:credits": "💳 Credits", "m:help": "❓ Help",
+             "go": "🚀 Starting...", "cancel": "🛑 Cancel"}.get(data)
+    if not toast and data.startswith("reg:"):
+        toast = "🌍 " + data.split(":", 1)[1]
+    elif not toast and data.startswith("cnt:"):
+        toast = "❤️ " + data.split(":", 1)[1]
+    await TG_BOT.answer_cb(cb["id"], toast)
     ok, notice = rl_check(chat)
     if not ok:
         if notice:
